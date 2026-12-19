@@ -62,3 +62,10 @@ Scenario: A vote left over from Voting mode isn't reported in Jukebox mode
   When the mode is Jukebox
   And phone 2 requests "Charlie"
   Then Home Assistant sees 0 votes and 1 request waiting
+
+Scenario: Home Assistant sees unread visitor messages
+  Given the show has songs "Alpha" and "Bravo"
+  And Home Assistant is connected
+  Then Home Assistant sees 0 unread messages
+  When visitors left the messages "Love the lights"
+  Then Home Assistant sees 1 unread message

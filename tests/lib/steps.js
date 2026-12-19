@@ -584,6 +584,12 @@ const STEPS = [
       const s = (await ha(ctx, 'GET', '/state')).body;
       assert(s.votes === Number(votes) && s.queueLength === Number(waiting), `${s.votes} votes, ${s.queueLength} requests`);
     }) },
+  { doc: 'Home Assistant sees 1 unread message',
+    re: /^home assistant sees (\d+) unread messages?$/i,
+    fn: async (ctx, n) => eventually(async () => {
+      const s = (await ha(ctx, 'GET', '/state')).body;
+      assert(s.unreadMessages === Number(n), `Home Assistant sees ${s.unreadMessages} unread messages`);
+    }) },
   { doc: 'Home Assistant sees the request for "Charlie"',
     re: new RegExp(`^home assistant sees the request for ${q}$`, 'i'),
     fn: async (ctx, name) => eventually(async () => {

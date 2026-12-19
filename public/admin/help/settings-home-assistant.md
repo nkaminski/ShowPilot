@@ -22,7 +22,7 @@ A key can read the show's status and change the live viewer page. It can't open 
 
 ## What Home Assistant gets
 
-- The song that's playing and the one up next, the viewer mode, how many people are on the page and listening, requests waiting and votes this round.
+- The song that's playing and the one up next, the viewer mode, how many people are on the page and listening, requests waiting, votes this round, and unread visitor messages.
 - Whether a song is playing, and whether the show player is connected.
 - Triggers for automations: the show started or stopped, a song started, a viewer requested a song, the show player connected or disconnected, the viewer page changed.
 
