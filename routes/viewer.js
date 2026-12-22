@@ -1735,6 +1735,12 @@ router.get('/audio-stream/:sequence', async (req, res) => {
   // (/api/media/<file>/meta is the tag-reading endpoint — not the bytes.)
   const upstreamUrl = `http://${fppHost}/api/file/Music/${encodeURIComponent(seq.media_name)}`;
 
+  // Opportunistically cache (and transcode lossless formats to MP3) in the background
+  // so subsequent viewers get fast cached MP3 + mid-song tail slicing.
+  try {
+    require('../lib/audio-cache').scheduleCacheFromUpstream({ upstreamUrl, mediaName: seq.media_name });
+  } catch (_) {}
+
   try {
     // Forward Range header so the browser can seek
     const headers = {};

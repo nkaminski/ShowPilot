@@ -1743,8 +1743,8 @@ router.post(
   // express.raw with high limit, accepts any content-type. We don't
   // require a specific MIME because FPP could be serving MP3, OGG, FLAC,
   // WAV — whatever the user uploaded to FPP's music dir.
-  express.raw({ type: '*/*', limit: '50mb' }),
-  (req, res) => {
+  express.raw({ type: '*/*', limit: '100mb' }),
+  async (req, res) => {
     // Defense in depth — even if an old plugin hasn't been updated to
     // honor the audioEnabled flag from /manifest, refuse the upload.
     // Admin chose to disable audio for a reason; we don't write 5MB
@@ -1768,7 +1768,7 @@ router.post(
     }
 
     try {
-      audioCache.storeUploadedFile(req.body, claimedHash, mediaName, mimeType);
+      const stored = await audioCache.storeUploadedFile(req.body, claimedHash, mediaName, mimeType);
       // Also stamp the hash onto every sequence row whose media_name
       // matches. This is the v0.24.3+ many-to-one fix: cache lookup
       // now goes sequence → audio_hash → cache row, so a sequence
@@ -1783,7 +1783,13 @@ router.post(
       } catch (e) {
         console.warn('[audio-cache/upload] could not stamp audio_hash on sequences:', e.message);
       }
-      res.json({ ok: true, hash: claimedHash, sizeBytes: req.body.length });
+      res.json({
+        ok: true,
+        hash: claimedHash,
+        sizeBytes: stored.sizeBytes,
+        mimeType: stored.mimeType,
+        transcoded: stored.transcoded,
+      });
     } catch (err) {
       // Hash mismatch is the most likely cause — return a structured error
       // so the plugin can decide whether to retry or skip.

@@ -1831,8 +1831,8 @@ router.get('/audio-cache/languages/:sequence', requireAdmin, (req, res) => {
 router.post(
   '/audio-cache/languages/:sequence',
   requireAdmin,
-  express.raw({ type: '*/*', limit: '50mb' }),
-  (req, res) => {
+  express.raw({ type: '*/*', limit: '100mb' }),
+  async (req, res) => {
     const audioCache = require('../lib/audio-cache');
     const { getSequenceByName } = require('../lib/db');
     const seqName = decodeURIComponent(req.params.sequence);
@@ -1863,9 +1863,17 @@ router.post(
     }
 
     try {
-      audioCache.storeLanguageFile(req.body, claimedHash, seq.media_name, lang, mimeType);
-      console.log(`[admin/language-upload] stored ${lang} variant for "${seqName}" (${req.body.length} bytes)`);
-      res.json({ ok: true, sequenceName: seqName, lang, hash: claimedHash, sizeBytes: req.body.length });
+      const stored = await audioCache.storeLanguageFile(req.body, claimedHash, seq.media_name, lang, mimeType);
+      console.log(`[admin/language-upload] stored ${lang} variant for "${seqName}" (${stored.sizeBytes} bytes, ${stored.mimeType})`);
+      res.json({
+        ok: true,
+        sequenceName: seqName,
+        lang,
+        hash: claimedHash,
+        sizeBytes: stored.sizeBytes,
+        mimeType: stored.mimeType,
+        transcoded: stored.transcoded,
+      });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
