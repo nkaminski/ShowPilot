@@ -437,6 +437,13 @@ router.put('/config', requireAdmin, (req, res) => {
     'visitor_messages_wall_style',
     'visitor_messages_wall_count',
     'visitor_messages_wall_order',
+    'visitor_messages_mod_enabled',
+    'visitor_messages_mod_url',
+    'visitor_messages_mod_model',
+    'visitor_messages_mod_timeout_ms',
+    'visitor_messages_mod_min_confidence',
+    'visitor_messages_mod_prompt',
+    'visitor_messages_mod_prefilter_regexes',
     'show_buttons_enabled',
     'show_buttons_when',
     'show_buttons_viewer_gap_seconds',
@@ -1228,10 +1235,10 @@ function pushShowButtons(req) {
 }
 
 // ---- Visitor messages (v0.33.250+, lib/visitor-messages.js) ----
-// GET ?filter=all|unread&limit=&offset= → { messages, total, unread }
+// GET ?filter=all|unread|pending|review|public|rejected&limit=&offset=
 router.get('/messages', requireAdmin, (req, res) => {
   const vm = require('../lib/visitor-messages');
-  const f = ['unread', 'pending', 'public'].includes(req.query.filter) ? req.query.filter : 'all';
+  const f = ['unread', 'pending', 'review', 'public', 'rejected'].includes(req.query.filter) ? req.query.filter : 'all';
   res.json(vm.list({ filter: f, limit: req.query.limit, offset: req.query.offset }));
 });
 // POST { ids: [..] } or { all: true }, with read: true|false (default true)
@@ -1241,13 +1248,48 @@ router.post('/messages/read', requireAdmin, (req, res) => {
   const changed = vm.setRead({ ids: b.ids, all: b.all === true, read: b.read !== false });
   res.json({ ok: true, changed, unread: vm.unreadCount() });
 });
-// Message wall (v0.33.252+): POST { ids: [..], show: true|false }. Only
-// messages the visitor agreed to share can be shown.
+// Message wall (v0.33.252+): POST { ids: [..], show: true|false, reject?: true }.
+// Only messages the visitor agreed to share can be shown.
 router.post('/messages/public', requireAdmin, (req, res) => {
   const vm = require('../lib/visitor-messages');
   const b = req.body || {};
-  const changed = vm.setPublic({ ids: b.ids, show: b.show !== false });
-  res.json({ ok: true, changed, pending: vm.pendingCount() });
+  const changed = vm.setPublic({ ids: b.ids, show: b.show !== false, reject: b.reject === true });
+  res.json({ ok: true, changed, pending: vm.pendingCount(), review: vm.reviewCount(), rejected: vm.rejectedCount() });
+});
+// AI wall moderation status, key management, connection test & re-check
+router.get('/messages/moderation', requireAdmin, (req, res) => {
+  const mod = require('../lib/message-moderator');
+  res.json({ ...mod.effectiveSettings(getConfig()), defaultPrompt: mod.SYSTEM_PROMPT, ...mod.apiKeyStatus() });
+});
+router.put('/messages/moderation/key', requireAdmin, (req, res) => {
+  const mod = require('../lib/message-moderator');
+  try {
+    mod.setApiKey(req.body && req.body.apiKey);
+    res.json({ ok: true, ...mod.apiKeyStatus() });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err && err.message ? err.message : 'Invalid API key' });
+  }
+});
+router.post('/messages/moderation/test', requireAdmin, async (req, res) => {
+  const mod = require('../lib/message-moderator');
+  const cfg = getConfig();
+  const base = mod.effectiveSettings(cfg);
+  const b = req.body || {};
+  const override = {
+    ...base,
+    url: typeof b.url === 'string' && b.url.trim() ? b.url.trim() : base.url,
+    model: typeof b.model === 'string' && b.model.trim() ? b.model.trim() : base.model,
+    timeoutMs: Number.isFinite(Number(b.timeoutMs)) ? Math.min(mod.MAX_TIMEOUT_MS, Math.max(mod.MIN_TIMEOUT_MS, Math.round(Number(b.timeoutMs)))) : base.timeoutMs,
+    prompt: typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt.trim().slice(0, mod.MAX_PROMPT_LENGTH) : base.prompt,
+  };
+  const result = await mod.callLlm(cfg, 'Merry Christmas! Loved the light tunnel.', override);
+  if (!result.ok) return res.json({ ok: false, error: result.error, latencyMs: result.latencyMs });
+  res.json({ ok: true, latencyMs: result.latencyMs, verdict: result.verdict });
+});
+router.post('/messages/moderation/recheck', requireAdmin, (req, res) => {
+  const mod = require('../lib/message-moderator');
+  const changed = mod.recheck(req.body && req.body.ids);
+  res.json({ ok: true, changed });
 });
 // POST { ids: [..] } | { allRead: true } | { all: true }
 router.post('/messages/delete', requireAdmin, (req, res) => {

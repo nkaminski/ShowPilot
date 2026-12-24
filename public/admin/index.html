@@ -2682,7 +2682,9 @@
                 <option value="all">All messages</option>
                 <option value="unread">Unread only</option>
                 <option value="pending">Waiting for the wall</option>
+                <option value="review">Needs review</option>
                 <option value="public">On the wall</option>
+                <option value="rejected">Rejected</option>
               </select>
               <button class="secondary" onclick="loadMessagesTab()">Refresh</button>
               <button class="secondary" onclick="markAllMessagesRead()">Mark all read</button>
@@ -2798,11 +2800,12 @@
           <div class="grid-2" style="margin: 0.75rem 0;">
             <div>
               <label for="cfg_visitor_messages_wall_approve">Before a message shows</label>
-              <select id="cfg_visitor_messages_wall_approve" onchange="saveSetting('visitor_messages_wall_approve', this.value === '1' ? 1 : 0)">
+              <select id="cfg_visitor_messages_wall_approve" onchange="saveMessageWallMode(this.value)">
                 <option value="1">I approve each one first (recommended)</option>
+                <option value="ai">AI auto-moderation (OpenAI-compatible API)</option>
                 <option value="0">Show it automatically</option>
               </select>
-              <p class="muted" style="font-size: 0.78rem; margin: 0.3rem 0 0;">Automatic still hides words from your list. You can take any message off the wall below.</p>
+              <p class="muted" style="font-size: 0.78rem; margin: 0.3rem 0 0;">AI auto-moderation checks unredacted wall posts out-of-band and fails closed to Needs review if uncertain or unreachable.</p>
             </div>
             <div>
               <label for="cfg_visitor_messages_wall_style">Layout</label>
@@ -2823,6 +2826,68 @@
                 <option value="random">A random mix</option>
               </select>
               <p class="muted" style="font-size: 0.78rem; margin: 0.3rem 0 0;">A random mix picks from every message on the wall and changes every 5 minutes, so a new one may take a while to come up.</p>
+            </div>
+          </div>
+          <div id="msgModSettings" style="display: none; margin: 0.9rem 0 0.75rem; padding: 0.85rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle, rgba(255,255,255,0.02));">
+            <h3 style="font-size: 0.95rem; margin: 0 0 0.35rem;">AI Auto-Moderation (OpenAI-compatible API)</h3>
+            <p class="muted" style="font-size: 0.8rem; margin: 0 0 0.75rem;">
+              Connect a local <code>llama-server</code>, Ollama, vLLM, or cloud OpenAI-compatible endpoint. Posts that fail the pre-filter or AI check stay off the wall; timeouts or low-confidence results go to <strong>Needs review</strong>.
+            </p>
+            <p id="msgModEnvNote" class="muted" style="display: none; font-size: 0.78rem; margin: 0 0 0.65rem; color: var(--status-warning);"></p>
+            <div class="grid-2" style="margin: 0 0 0.65rem;">
+              <div>
+                <label for="cfg_visitor_messages_mod_url">API Base URL</label>
+                <input type="url" id="cfg_visitor_messages_mod_url" placeholder="http://localhost:8080" onchange="saveSetting('visitor_messages_mod_url', this.value.trim())" />
+                <p class="muted" style="font-size: 0.75rem; margin: 0.25rem 0 0;">Accepts a base URL or <code>/v1</code>; ShowPilot calls <code>/v1/chat/completions</code>.</p>
+              </div>
+              <div>
+                <label for="cfg_visitor_messages_mod_model">Model</label>
+                <input type="text" id="cfg_visitor_messages_mod_model" placeholder="Meta-Llama-3.1-8B-Instruct-GGUF" onchange="saveSetting('visitor_messages_mod_model', this.value.trim())" />
+                <p class="muted" style="font-size: 0.75rem; margin: 0.25rem 0 0;">Model name passed in the API request.</p>
+              </div>
+              <div>
+                <label for="cfg_visitor_messages_mod_min_confidence">Minimum confidence (0.50–0.99)</label>
+                <input type="number" id="cfg_visitor_messages_mod_min_confidence" min="0.50" max="0.99" step="0.05" onchange="saveSetting('visitor_messages_mod_min_confidence', parseFloat(this.value))" />
+                <p class="muted" style="font-size: 0.75rem; margin: 0.25rem 0 0;">Approvals below this confidence go to Needs review.</p>
+              </div>
+              <div>
+                <label for="cfg_visitor_messages_mod_timeout_sec">Timeout (seconds, 2–180)</label>
+                <input type="number" id="cfg_visitor_messages_mod_timeout_sec" min="2" max="180" step="1" onchange="saveSetting('visitor_messages_mod_timeout_ms', Math.round((parseFloat(this.value) || 120) * 1000))" />
+                <p class="muted" style="font-size: 0.75rem; margin: 0.25rem 0 0;">120 seconds (2 minutes) covers cold-start CPU inference safely.</p>
+              </div>
+            </div>
+            <div style="margin: 0 0 0.75rem;">
+              <label for="msgModApiKey">API Key (optional — leave blank for local <code>llama-server</code>)</label>
+              <div class="row" style="gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0;">
+                <input type="password" id="msgModApiKey" placeholder="sk-..." autocomplete="off" style="flex: 1 1 16rem;" />
+                <button type="button" class="secondary" onclick="saveMessageModKey()">Save key</button>
+                <button type="button" class="secondary" onclick="clearMessageModKey()">Clear</button>
+                <span id="msgModKeyStatus" class="muted" style="font-size: 0.8rem;"></span>
+              </div>
+            </div>
+            <div style="margin: 0 0 0.75rem;">
+              <label for="cfg_visitor_messages_mod_prefilter_regexes">Pre-filter regexes (optional, one per line)</label>
+              <p class="muted" style="font-size: 0.75rem; margin: 0.2rem 0 0.4rem;">Case-insensitive JavaScript regexes checked before calling the AI (lines starting with <code>#</code> are comments). ShowPilot's word filter above also runs automatically.</p>
+              <textarea id="cfg_visitor_messages_mod_prefilter_regexes" rows="4" style="width: 100%; font-family: ui-monospace, monospace; font-size: 0.8rem;" spellcheck="false" placeholder="# Reject URLs or phone numbers before calling the AI&#10;https?://&#10;\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b"></textarea>
+              <div class="row" style="gap: 0.5rem; margin: 0.4rem 0 0; align-items: center; flex-wrap: wrap;">
+                <button type="button" class="secondary" onclick="saveMessageModRegexes()">Save pre-filter</button>
+                <button type="button" class="secondary" onclick="clearMessageModRegexes()">Clear</button>
+                <span id="msgModRegexStatus" role="status" aria-live="polite" class="muted" style="font-size: 0.8rem;"></span>
+              </div>
+            </div>
+            <div style="margin: 0 0 0.75rem;">
+              <label for="cfg_visitor_messages_mod_prompt">Model instructions (system prompt)</label>
+              <p class="muted" style="font-size: 0.75rem; margin: 0.2rem 0 0.4rem;">Defines what the AI approves or rejects. JSON output format is enforced automatically by schema.</p>
+              <textarea id="cfg_visitor_messages_mod_prompt" rows="10" style="width: 100%; font-family: ui-monospace, monospace; font-size: 0.8rem;" spellcheck="false"></textarea>
+              <div class="row" style="gap: 0.5rem; margin: 0.4rem 0 0; align-items: center; flex-wrap: wrap;">
+                <button type="button" class="secondary" onclick="saveMessageModPrompt()">Save instructions</button>
+                <button type="button" class="secondary" onclick="resetMessageModPrompt()">Reset to default</button>
+                <span id="msgModPromptStatus" role="status" aria-live="polite" class="muted" style="font-size: 0.8rem;"></span>
+              </div>
+            </div>
+            <div class="row" style="gap: 0.6rem; align-items: center; flex-wrap: wrap; margin: 0;">
+              <button type="button" class="secondary" id="msgModTestBtn" onclick="testMessageModeration()">Test connection</button>
+              <span id="msgModTestStatus" role="status" aria-live="polite" class="muted" style="font-size: 0.82rem;"></span>
             </div>
           </div>
           <p class="muted" style="font-size: 0.78rem; margin: 0;">The preview above shows the wall in the layout you pick, with sample messages.</p>
@@ -7483,7 +7548,14 @@
       setVal('cfg_visitor_messages_nightly_limit', c.visitor_messages_nightly_limit ?? 5);
       setVal('cfg_visitor_messages_idle_minutes', c.visitor_messages_idle_minutes || 15);
       setChk('cfg_visitor_messages_wall', c.visitor_messages_wall === 1);
-      setVal('cfg_visitor_messages_wall_approve', c.visitor_messages_wall_approve === 0 ? '0' : '1');
+      const wallMode = c.visitor_messages_mod_enabled === 1 ? 'ai' : (c.visitor_messages_wall_approve === 0 ? '0' : '1');
+      setVal('cfg_visitor_messages_wall_approve', wallMode);
+      setVal('cfg_visitor_messages_mod_url', c.visitor_messages_mod_url || 'http://localhost:8080');
+      setVal('cfg_visitor_messages_mod_model', c.visitor_messages_mod_model || '');
+      setVal('cfg_visitor_messages_mod_min_confidence', c.visitor_messages_mod_min_confidence ?? 0.7);
+      setVal('cfg_visitor_messages_mod_timeout_sec', Math.round((Number(c.visitor_messages_mod_timeout_ms) || 120000) / 1000));
+      updateMessageModUI(wallMode === 'ai');
+      loadMessageModStatus();
       msgPreviewWallStyle = ['cards', 'bubbles', 'ticker'].includes(c.visitor_messages_wall_style) ? c.visitor_messages_wall_style : 'cards';
       setVal('cfg_visitor_messages_wall_style', msgPreviewWallStyle);
       setVal('cfg_visitor_messages_wall_count', c.visitor_messages_wall_count || 8);
@@ -13507,15 +13579,28 @@
       const filter = (document.getElementById('msgFilter') || {}).value || 'all';
       const r = await api('/messages?filter=' + encodeURIComponent(filter) + '&limit=' + msgShown);
       if (!r.ok) return;
-      const { messages, total, unread, pending } = r.data;
+      const { messages, total, unread, pending, review, rejected } = r.data;
       updateMessageBadge({ unreadMessages: unread, messagesEnabled: !!(document.getElementById('cfg_visitor_messages_enabled') || {}).checked });
       const enabled = (document.getElementById('cfg_visitor_messages_enabled') || {}).checked;
-      const emptyText = { unread: 'No unread messages.', pending: 'Nothing waiting for the wall.', public: 'Nothing on the wall yet.' }[filter] || 'No messages yet.';
-      const countText = { unread: ' unread', pending: ' waiting for the wall', public: ' on the wall' }[filter]
-        || (' message' + (total === 1 ? '' : 's') + ', ' + unread + ' unread');
+      const emptyText = {
+        unread: 'No unread messages.',
+        pending: 'Nothing waiting for the wall.',
+        review: 'Nothing needing manual review.',
+        public: 'Nothing on the wall yet.',
+        rejected: 'No rejected messages.',
+      }[filter] || 'No messages yet.';
+      const countText = {
+        unread: ' unread',
+        pending: ' waiting for the wall',
+        review: ' needing review',
+        public: ' on the wall',
+        rejected: ' rejected',
+      }[filter] || (' message' + (total === 1 ? '' : 's') + ', ' + unread + ' unread');
       document.getElementById('msgSummary').textContent =
         (total === 0 ? emptyText : total + countText + '. Newest first.') +
-        (pending && filter !== 'pending' ? ' ' + pending + ' waiting for the wall.' : '') +
+        (review && filter !== 'review' ? ' ' + review + ' needing review.' : '') +
+        (pending && filter !== 'pending' && filter !== 'review' ? ' ' + pending + ' waiting for the wall.' : '') +
+        (rejected && filter !== 'rejected' ? ' ' + rejected + ' rejected.' : '') +
         (enabled ? '' : ' Messages are turned off (see Settings below).');
       const list = document.getElementById('msgList');
       list.textContent = '';
@@ -13531,18 +13616,45 @@
         meta.className = 'muted';
         meta.style.cssText = 'font-size:0.8rem;margin-bottom:0.2rem;';
         meta.textContent = fmtMsgTime(m.created_at) + ' · ' + (m.name || 'No name') + (m.filtered ? ' · words hidden' : '') + (m.is_read ? '' : ' · new');
-        // Message wall status (v0.33.252+)
+        // Message wall & AI moderation status
         if (m.allow_public) {
           const pill = document.createElement('span');
-          pill.textContent = m.is_public ? 'On the wall' : 'Wants to be on the wall';
-          pill.style.cssText = 'display:inline-block;margin-left:0.5rem;padding:0 0.45rem;border-radius:999px;font-size:0.72rem;font-weight:700;line-height:1.5rem;' +
-            (m.is_public ? 'background:var(--status-success-soft);color:var(--status-success);' : 'background:var(--status-warning-soft);color:var(--status-warning);');
+          let pillText = m.is_public ? 'On the wall' : 'Wants to be on the wall';
+          let pillStyle = m.is_public
+            ? 'background:var(--status-success-soft);color:var(--status-success);'
+            : 'background:var(--status-warning-soft);color:var(--status-warning);';
+          if (m.mod_status === 'PENDING') {
+            pillText = 'Checking…';
+            pillStyle = 'background:var(--bg-subtle,rgba(148,163,184,0.18));color:var(--text-muted);';
+          } else if (m.mod_status === 'QUEUE_REVIEW') {
+            pillText = 'Needs review';
+            pillStyle = 'background:var(--status-warning-soft);color:var(--status-warning);';
+          } else if (m.mod_status === 'APPROVED') {
+            pillText = m.mod_stage === 'llm' ? 'On the wall · AI' : 'On the wall';
+            pillStyle = 'background:var(--status-success-soft);color:var(--status-success);';
+          } else if (m.mod_status === 'REJECTED') {
+            const stageLabel = m.mod_stage === 'prefilter' ? 'Pre-filter' : (m.mod_stage === 'llm' ? 'AI' : 'Manual');
+            pillText = 'Rejected · ' + stageLabel;
+            pillStyle = 'background:rgba(239,68,68,0.15);color:#ef4444;';
+          }
+          pill.textContent = pillText;
+          pill.style.cssText = 'display:inline-block;margin-left:0.5rem;padding:0 0.45rem;border-radius:999px;font-size:0.72rem;font-weight:700;line-height:1.5rem;' + pillStyle;
           meta.appendChild(pill);
         }
         const text = document.createElement('div');
         text.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;';
         text.textContent = m.message;
         body.appendChild(meta); body.appendChild(text);
+        if (m.mod_status && (m.mod_reason || m.mod_confidence != null)) {
+          const modLine = document.createElement('div');
+          modLine.className = 'muted';
+          modLine.style.cssText = 'font-size:0.75rem;margin-top:0.25rem;';
+          const parts = [];
+          if (m.mod_confidence != null) parts.push(Math.round(Number(m.mod_confidence) * 100) + '%');
+          if (m.mod_reason) parts.push(m.mod_reason);
+          modLine.textContent = parts.join(' · ');
+          body.appendChild(modLine);
+        }
         const acts = document.createElement('div');
         acts.style.cssText = 'display:flex;flex-wrap:wrap;gap:0.4rem;flex:0 1 auto;max-width:100%;margin-left:auto;';
         const readBtn = document.createElement('button');
@@ -13569,10 +13681,31 @@
           wallBtn.textContent = m.is_public ? 'Take off wall' : 'Show on wall';
           wallBtn.addEventListener('click', async () => {
             await api('/messages/public', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [m.id], show: !m.is_public }) });
-            if (!m.is_read) await api('/messages/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [m.id] }) });
             loadMessagesTab();
           });
           acts.appendChild(wallBtn);
+          if (m.mod_status === 'QUEUE_REVIEW' || m.mod_status === 'PENDING') {
+            const rejBtn = document.createElement('button');
+            rejBtn.className = 'secondary';
+            rejBtn.style.fontSize = '0.8rem';
+            rejBtn.textContent = 'Reject';
+            rejBtn.addEventListener('click', async () => {
+              await api('/messages/public', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [m.id], show: false, reject: true }) });
+              loadMessagesTab();
+            });
+            acts.appendChild(rejBtn);
+          }
+          if (m.mod_status === 'QUEUE_REVIEW' || m.mod_status === 'REJECTED') {
+            const recheckBtn = document.createElement('button');
+            recheckBtn.className = 'secondary';
+            recheckBtn.style.fontSize = '0.8rem';
+            recheckBtn.textContent = 'Re-check';
+            recheckBtn.addEventListener('click', async () => {
+              await api('/messages/moderation/recheck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [m.id] }) });
+              loadMessagesTab();
+            });
+            acts.appendChild(recheckBtn);
+          }
         }
         acts.appendChild(readBtn); acts.appendChild(delBtn);
         row.appendChild(body); row.appendChild(acts);
@@ -13639,6 +13772,145 @@
       const r = await api('/messages/default-words');
       const ta = document.getElementById('cfg_visitor_messages_filter_words');
       if (r.ok && ta) ta.value = r.data.words;
+    }
+    function updateMessageModUI(show) {
+      const box = document.getElementById('msgModSettings');
+      if (box) box.style.display = show ? '' : 'none';
+    }
+    async function saveMessageWallMode(mode) {
+      const isAi = mode === 'ai';
+      updateMessageModUI(isAi);
+      const payload = isAi
+        ? { visitor_messages_wall_approve: 1, visitor_messages_mod_enabled: 1 }
+        : { visitor_messages_wall_approve: mode === '1' ? 1 : 0, visitor_messages_mod_enabled: 0 };
+      await api('/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (isAi) loadMessageModStatus();
+    }
+    async function loadMessageModStatus() {
+      const r = await api('/messages/moderation');
+      if (!r.ok || !r.data) return;
+      const d = r.data;
+      if (d.enabled) {
+        setVal('cfg_visitor_messages_wall_approve', 'ai');
+        updateMessageModUI(true);
+      }
+      const keyStatus = document.getElementById('msgModKeyStatus');
+      if (keyStatus) {
+        keyStatus.textContent = d.apiKeyFromEnv
+          ? 'Set by MODERATION_API_KEY env var'
+          : (d.hasApiKey ? 'Saved (' + d.apiKeyTail + ')' : 'No key set');
+      }
+      const promptTa = document.getElementById('cfg_visitor_messages_mod_prompt');
+      if (promptTa && document.activeElement !== promptTa) {
+        promptTa.value = d.prompt || d.defaultPrompt || '';
+      }
+      const promptStatus = document.getElementById('msgModPromptStatus');
+      if (promptStatus) {
+        promptStatus.textContent = d.customPrompt ? 'Custom instructions active' : 'Using built-in default';
+      }
+      const regexTa = document.getElementById('cfg_visitor_messages_mod_prefilter_regexes');
+      if (regexTa && document.activeElement !== regexTa) {
+        regexTa.value = d.prefilterRegexes || '';
+      }
+      const regexStatus = document.getElementById('msgModRegexStatus');
+      if (regexStatus) {
+        if (Array.isArray(d.prefilterRegexErrors) && d.prefilterRegexErrors.length) {
+          regexStatus.style.color = '#ef4444';
+          regexStatus.textContent = 'Invalid regex on line ' + d.prefilterRegexErrors[0].line + ': ' + d.prefilterRegexErrors[0].error;
+        } else {
+          regexStatus.style.color = '';
+          regexStatus.textContent = d.prefilterRegexCount ? (d.prefilterRegexCount + ' active rule' + (d.prefilterRegexCount === 1 ? '' : 's')) : 'No custom regexes';
+        }
+      }
+      const envNote = document.getElementById('msgModEnvNote');
+      if (envNote && d.envOverrides) {
+        const overridden = Object.keys(d.envOverrides).filter(k => d.envOverrides[k]);
+        if (overridden.length) {
+          envNote.style.display = '';
+          envNote.textContent = 'Environment variables currently override: ' + overridden.join(', ') + '.';
+        } else {
+          envNote.style.display = 'none';
+        }
+      }
+    }
+    async function saveMessageModKey() {
+      const inp = document.getElementById('msgModApiKey');
+      const status = document.getElementById('msgModKeyStatus');
+      const val = inp ? inp.value.trim() : '';
+      if (!val) { if (status) status.textContent = 'Enter a key first (or click Clear).'; return; }
+      const r = await api('/messages/moderation/key', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: val }) });
+      if (r.ok) {
+        if (inp) inp.value = '';
+        if (status) status.textContent = 'Saved (' + r.data.apiKeyTail + ')';
+      } else if (status) {
+        status.textContent = (r.data && r.data.error) || 'Failed to save key';
+      }
+    }
+    async function clearMessageModKey() {
+      const inp = document.getElementById('msgModApiKey');
+      const status = document.getElementById('msgModKeyStatus');
+      const r = await api('/messages/moderation/key', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: '' }) });
+      if (r.ok) {
+        if (inp) inp.value = '';
+        if (status) status.textContent = 'No key set';
+      }
+    }
+    async function saveMessageModRegexes() {
+      const ta = document.getElementById('cfg_visitor_messages_mod_prefilter_regexes');
+      await saveSetting('visitor_messages_mod_prefilter_regexes', ta ? ta.value : '');
+      await loadMessageModStatus();
+    }
+    async function clearMessageModRegexes() {
+      const ta = document.getElementById('cfg_visitor_messages_mod_prefilter_regexes');
+      if (ta) ta.value = '';
+      await saveSetting('visitor_messages_mod_prefilter_regexes', '');
+      await loadMessageModStatus();
+    }
+    async function saveMessageModPrompt() {
+      const ta = document.getElementById('cfg_visitor_messages_mod_prompt');
+      const status = document.getElementById('msgModPromptStatus');
+      const val = ta ? ta.value.trim() : '';
+      await saveSetting('visitor_messages_mod_prompt', val || null);
+      if (status) status.textContent = val ? 'Saved custom instructions' : 'Using built-in default';
+      if (!val) loadMessageModStatus();
+    }
+    async function resetMessageModPrompt() {
+      const status = document.getElementById('msgModPromptStatus');
+      await saveSetting('visitor_messages_mod_prompt', null);
+      await loadMessageModStatus();
+      if (status) status.textContent = 'Reset to built-in default';
+    }
+    async function testMessageModeration() {
+      const btn = document.getElementById('msgModTestBtn');
+      const status = document.getElementById('msgModTestStatus');
+      const url = (document.getElementById('cfg_visitor_messages_mod_url') || {}).value || '';
+      const model = (document.getElementById('cfg_visitor_messages_mod_model') || {}).value || '';
+      const timeoutSec = parseFloat((document.getElementById('cfg_visitor_messages_mod_timeout_sec') || {}).value) || 120;
+      const prompt = (document.getElementById('cfg_visitor_messages_mod_prompt') || {}).value || '';
+      if (btn) btn.disabled = true;
+      if (status) { status.textContent = 'Testing moderation endpoint…'; status.style.color = ''; }
+      try {
+        const r = await api('/messages/moderation/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url.trim(), model: model.trim(), timeoutMs: Math.round(timeoutSec * 1000), prompt: prompt.trim() }),
+        });
+        if (r.ok && r.data && r.data.ok) {
+          const v = r.data.verdict;
+          const sec = (r.data.latencyMs / 1000).toFixed(1);
+          if (status) {
+            status.style.color = 'var(--status-success)';
+            status.textContent = 'Connected (' + sec + ' s) · ' + v.decision + ' (' + Math.round(v.confidence * 100) + '%) — ' + v.reason;
+          }
+        } else {
+          if (status) {
+            status.style.color = '#ef4444';
+            status.textContent = 'Failed: ' + ((r.data && r.data.error) || 'Request failed');
+          }
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
     // Unread count: badge on the Messages tab (both layouts) and a dashboard
     // banner. Fed by /stats (polled every 5 s) and by the Messages tab itself.
