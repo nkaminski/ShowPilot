@@ -2,6 +2,11 @@
 
 [![Website](https://img.shields.io/badge/Website-showpilot.dev-ffb155?logo=googlechrome&logoColor=white)](https://showpilot.dev) [![Discord](https://img.shields.io/badge/Discord-Join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/UpmcXmWfN9) [![Facebook](https://img.shields.io/badge/Facebook-Join%20the%20group-1877F2?logo=facebook&logoColor=white)](https://www.facebook.com/groups/showpilot)
 
+> **Fork Changes (on top of `ShowPilotFPP/ShowPilot` `main` / `v0.33.289-master.2`):**
+> 1. **Home Assistant Unread Messages (`ca6a0f4`):** Exposes `unreadMessages` in `GET /api/integration/state` (waking long-polling clients automatically when visitor messages arrive, are read, or are deleted). Pairs with the `showpilot-ha` unread-messages sensor and `message_received` device trigger.
+> 2. **Lossless-to-MP3 Audio Transcoding & Auto-Caching (`cb4362d`):** Transparently transcodes lossless uploads (FLAC, WAV, AIFF) to Xing-indexed VBR MP3 via FFmpeg (`execFile`, magic-byte inspection, `-protocol_whitelist file`) while preserving original source SHA-256 cache keys, enabling mid-song tail slicing (`?from=`) and ~8× smaller mobile downloads, plus background auto-caching on FPP proxy misses (opt-out via `SHOWPILOT_TRANSCODE_LOSSLESS=0`).
+> 3. **OpenAI-Compatible AI Auto-Moderation for Message Wall Posts (`6711943`):** Adds an out-of-band, fail-closed two-stage moderation pipeline (ShowPilot word filter + optional custom pre-filter regexes + async `/v1/chat/completions` client with strict `{decision, confidence, reason}` `json_schema` validation, `QUEUE_REVIEW` fallback, unredacted `raw_text` preservation, and zero auto-mark-read), configurable in **Admin → Messages → Message wall** with editable model instructions, optional `0600` Bearer API key, live connection testing, and **Needs review** / **Rejected** operator queues.
+
 **Self-hosted light show viewer control server.** A drop-in alternative to Remote Falcon for hobbyists who want to run their own infrastructure without relying on a cloud service.
 
 ShowPilot pairs with a Falcon Player (FPP) plugin to let your visitors:
